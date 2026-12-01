@@ -2841,8 +2841,10 @@ details.edit .fields{margin-top:6px}
   /* ---------- admin ---------- */
   function adminCode(){ var v = $("inAdmin").value; if (!v) toast("ใส่รหัสผู้ดูแลก่อน"); return v; }
   function renderAdmin(){
+    var noNeed = state.demand.filter(function(l){ return l.need == null; }).length;
     $("impInfo").textContent = state.demand.length
-      ? "ไฟล์ล่าสุด: " + state.importInfo + " · " + state.demand.length + " รายการ"
+      ? "ไฟล์ล่าสุด: " + state.importInfo + " · " + state.demand.length + " รายการ" +
+        (noNeed ? " · ยังไม่มียอดจอง " + noNeed + " รายการ ให้อัปไฟล์ zcn52n ใหม่อีกครั้ง ยอดเบิกได้จะไม่เด้งกลับหลังอัปไฟล์" : " · มียอดจองครบ")
       : "ยังไม่มีข้อมูล WBS";
     renderForms();
     pilesAdminEl.textContent = "";
@@ -3066,7 +3068,9 @@ details.edit .fields{margin-top:6px}
       var total = res.lines.reduce(function(a, l){ return a + l.remain; }, 0);
       st.textContent = "กำลังส่งขึ้นฐานข้อมูล";
       return request({ action: "upload", admin: code, lines: res.lines, info: file.name }, true).then(function(){
-        st.textContent = "อัปแล้ว " + res.lines.length + " รายการ รวม " + total + " ต้น ช่างทุกคนจะเห็นข้อมูลชุดนี้";
+        var withNeed = res.lines.filter(function(l){ return l.need != null; }).length;
+        st.textContent = "อัปแล้ว " + res.lines.length + " รายการ รวม " + total + " ต้น ช่างทุกคนจะเห็นข้อมูลชุดนี้ · อ่านยอดจองได้ " + withNeed + " รายการ" +
+          (withNeed < res.lines.length ? " (ไฟล์ไม่มีคอลัมน์ ปริมาณความต้องการ ครบ: เสาที่เบิกไปแล้วแต่คลังยังไม่ตัดอาจกลับมาให้เบิกซ้ำ)" : "");
       }, function(e){ fail(e.message); });
     }, function(){ fail("เปิดไฟล์นี้ไม่ได้ ตรวจว่าเป็นไฟล์ .xlsx ที่ได้จากเครื่องมือ runequipment"); });
   });
