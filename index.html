@@ -624,8 +624,14 @@ details.edit .fields{margin-top:6px}
       if (!(remain > 0)) continue;
       var o = { wbs: cell(row, "องค์ประกอบ WBS"), job: cell(row, "ชื่องาน"), net: cell(row, "ใบสั่ง/โครงข่าย"), mat: mat, desc: desc,
                 booking: cell(row, "เลขที่ใบจองพัสดุ"), contractor: cell(row, "ผู้รับเหมา"), remain: remain };
+      // reserved and already issued in SAP: lets the app tell poles it handed out that the store has not cut yet
+      var qNeed = Number(cell(row, "ปริมาณความต้องการ")), qDone = Number(cell(row, "ปริมาณการเบิกจ่าย"));
+      if ("ปริมาณความต้องการ" in ix && "ปริมาณการเบิกจ่าย" in ix && isFinite(qNeed) && isFinite(qDone)) { o.need = qNeed; o.done = qDone; }
       o.key = [o.wbs, o.net, o.mat, o.booking].join("|");
-      if (map[o.key]) map[o.key].remain += remain; else { map[o.key] = o; lines.push(o); }
+      if (map[o.key]) {
+        var m0 = map[o.key]; m0.remain += remain;
+        if (m0.need != null && o.need != null) { m0.need += o.need; m0.done += o.done; } else { delete m0.need; delete m0.done; }
+      } else { map[o.key] = o; lines.push(o); }
     }
     return { lines: lines, sheet: pickName };
   }
@@ -659,8 +665,16 @@ details.edit .fields{margin-top:6px}
     function dropFiles(){ var used = {}; (db.forms || []).forEach(function(f){ used[f.fileId] = 1; }); Object.keys(db.formFiles || {}).forEach(function(k){ if (!used[k]) delete db.formFiles[k]; }); }
     function view(){
       var used = {};
-      db.log.forEach(function(e){ if (e.importId === db.importId) used[e.key] = (used[e.key] || 0) + e.labels.length; });
-      db.demand.forEach(function(l){ l.left = Math.max(0, Math.floor(l.remain - (used[l.key] || 0))); });
+      var usedAll = {};                             // same rule as the script (see state_ in Code.gs)
+      db.log.forEach(function(e){
+        if (!e.key) return;
+        usedAll[e.key] = (usedAll[e.key] || 0) + e.labels.length;
+        if (e.importId === db.importId) used[e.key] = (used[e.key] || 0) + e.labels.length;
+      });
+      db.demand.forEach(function(l){
+        l.left = l.need != null && isFinite(l.need) ? Math.max(0, Math.floor(Math.min(l.remain, l.need - (usedAll[l.key] || 0))))
+                                                                         : Math.max(0, Math.floor(l.remain - (used[l.key] || 0)));
+      });
       return { importId: db.importId, importInfo: db.importInfo, demand: db.demand, piles: db.piles, log: db.log.slice(-200),
                forms: db.forms || [], signOpen: db.signOpen !== false };
     }
