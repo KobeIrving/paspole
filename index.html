@@ -408,6 +408,7 @@ details.edit .fields{margin-top:6px}
           <label for="dFrom">ตั้งแต่วันที่<input type="date" id="dFrom"></label>
           <label for="dTo">ถึงวันที่<input type="date" id="dTo"></label>
           <label for="dType">ชนิดเสา<select id="dType"><option value="">ทุกชนิด</option></select></label>
+          <label for="dPile">กองหมอน<select id="dPile"><option value="">ทุกกอง</option></select></label>
           <label for="dKind">เบิกเพื่อ<select id="dKind"><option value="">ทั้งหมด</option><option value="ก่อสร้าง">งานก่อสร้าง</option><option value="ฉุกเฉิน">เหตุฉุกเฉิน</option><option value="ฉุกเฉิน-ไม่มีใบสั่ง">ฉุกเฉินที่ยังไม่มีใบสั่ง</option></select></label>
           <label for="dQ">ค้นหา<input type="text" id="dQ" placeholder="WBS เลขเสา ผู้รับเหมา ใบจอง ผู้เบิก"></label>
         </div>
@@ -3483,6 +3484,7 @@ details.edit .fields{margin-top:6px}
     log.forEach(function(e){
       if (e.ts < from || e.ts > to) return;
       if (f.mat && e.mat !== f.mat) return;
+      if (f.pile && e.pile !== f.pile) return;
       var kind = e.wbs ? "ก่อสร้าง" : "ฉุกเฉิน";
       if (f.kind === "ฉุกเฉิน-ไม่มีใบสั่ง") { if (kind !== "ฉุกเฉิน" || e.net) return; }
       else if (f.kind && kind !== f.kind) return;
@@ -3518,9 +3520,22 @@ details.edit .fields{margin-top:6px}
              poles: rows.reduce(function(s, g){ return s + g.n; }, 0), wbs: Object.keys(wbs).length, times: times, emg: emgPoles };
   }
   /*DASH-END*/
-  function dashFilter(){ return { from: $("dFrom").value, to: $("dTo").value, mat: $("dType").value, kind: $("dKind").value, q: $("dQ").value }; }
+  function dashFilter(){ return { from: $("dFrom").value, to: $("dTo").value, mat: $("dType").value, pile: $("dPile").value, kind: $("dKind").value, q: $("dQ").value }; }
   function renderDash(){
     if (!dashLog) return;
+    // piles that withdrawals came from (piles merged or deleted since still show, so old history stays reachable)
+    var ps = $("dPile"), pkeep = ps.value, pnames = {};
+    dashLog.forEach(function(e){ if (e.pile) pnames[e.pile] = 1; });
+    runs.forEach(function(r){ pnames[r.name] = 1; });
+    var psig = Object.keys(pnames).sort().join("|");
+    if (ps._sig !== psig) {
+      ps._sig = psig; ps.textContent = "";
+      var p0 = el("option", null, "ทุกกอง"); p0.value = ""; ps.appendChild(p0);
+      Object.keys(pnames).sort(function(a, b){ return a.localeCompare(b, "th"); }).forEach(function(n){
+        var o = el("option", null, n + (runOf(n) ? "" : " (ไม่มีกองนี้แล้ว)")); o.value = n; ps.appendChild(o);
+      });
+      ps.value = pnames[pkeep] ? pkeep : "";
+    }
     var sel = $("dType"), keep = sel.value, mats = {};
     dashLog.forEach(function(e){ mats[e.mat] = e.desc; });
     var sig = Object.keys(mats).sort().join(",");
@@ -3623,7 +3638,7 @@ details.edit .fields{margin-top:6px}
     th.addEventListener("click", go);
     th.addEventListener("keydown", function(ev){ if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); go(); } });
   });
-  ["dFrom", "dTo", "dType", "dKind"].forEach(function(id){ $(id).addEventListener("change", renderDash); });
+  ["dFrom", "dTo", "dType", "dPile", "dKind"].forEach(function(id){ $(id).addEventListener("change", renderDash); });
   $("dQ").addEventListener("input", renderDash);
   // every job that has a blank ZPSF009 and was withdrawn for in the chosen dates, filled in, one PDF to print at once
   function jobsInRange(log, f){
