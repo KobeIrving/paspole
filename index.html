@@ -1704,15 +1704,19 @@ details.edit .fields{margin-top:6px}
 
     if (!wz.pile) {                              // step 1: pile
       box.appendChild(el("h2", "step", "1. เลือกกองเสา"));
-      runs.forEach(function(run){
+      // only piles a pole can actually come from: empty piles and damaged (D) piles are left out
+      var can = runs.filter(function(run){ return run.batch !== "D" && leftIn(run) > 0; });
+      can.forEach(function(run){
         var left = leftIn(run), b = el("button", "pilebtn"); b.type = "button";
         b.appendChild(el("span", "nm", run.name));
         b.appendChild(el("span", "left", left + " ต้น"));
-        b.appendChild(el("span", "sub", typeDesc(run.mat) + " · " + batchName(run.batch) + (run.batch === "D" ? " · เบิกไม่ได้" : "")));
-        if (run.batch === "D") { b.disabled = true; b.classList.add("nogo"); }
-        else if (left) b.addEventListener("click", function(){ choosePile(run.name); }); else b.disabled = true;
+        b.appendChild(el("span", "sub", typeDesc(run.mat) + " · " + batchName(run.batch)));
+        b.addEventListener("click", function(){ choosePile(run.name); });
         box.appendChild(b);
       });
+      if (!can.length) box.appendChild(el("p", "empty", "ตอนนี้ไม่มีกองที่เบิกได้"));
+      var hid = runs.length - can.length;
+      if (hid) box.appendChild(el("p", "note", "ไม่แสดง " + hid + " กองที่เสาหมดหรือเป็นเสาชำรุด"));
       box.appendChild(el("p", "note", "หรือแตะกองเสาในภาพ 3D"));
       var x = el("button", null, "ยกเลิก"); x.type = "button"; x.addEventListener("click", cancelW);
       box.appendChild(x);
