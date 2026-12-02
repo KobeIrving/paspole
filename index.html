@@ -141,6 +141,7 @@ button.sendbtn{border-color:#2e7d32;color:#2e7d32;font-weight:600}
 .pilecard .chev{color:var(--muted);font-size:14px;margin-left:4px}
 .pilecard.open{border-color:var(--accent)}
 .piledetail{display:flex;flex-direction:column;gap:6px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.piledetail .pcode{width:130px;padding:6px 8px;font:inherit;font-size:14px;border:1.5px solid var(--line);border-radius:8px;background:var(--card,#fff)}
 .pilephoto{display:block;width:100%;max-width:520px;max-height:360px;object-fit:cover;border-radius:8px;background:var(--bg)}
 .dash td .formall{display:block;margin-top:6px;white-space:nowrap}
 .appupdate{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom));z-index:60;font:inherit;font-size:14px;font-weight:600;padding:10px 16px;border-radius:999px;border:0;background:var(--accent);color:#fff;box-shadow:0 4px 14px rgba(0,0,0,.25);cursor:pointer}
@@ -1943,18 +1944,28 @@ details.edit .fields{margin-top:6px}
       look.addEventListener("click", function(){ frameFace(run); $("stage").scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" }); });
       acts.appendChild(look);
     }
-    if ($("inAdmin").value) acts.appendChild(fileButton(d.photo ? "อัปรูปปัจจุบันใหม่" : "อัปรูปปัจจุบัน", function(f){
+    // admin: the code can be typed right here (it is the same box as in the ผู้ดูแล tab), then the photo
+    var code = document.createElement("input"); code.type = "password"; code.className = "pcode"; code.autocomplete = "off"; code.maxLength = 40;
+    code.placeholder = "รหัสผู้ดูแล"; code.setAttribute("aria-label", "รหัสผู้ดูแล สำหรับอัปรูปกอง"); code.value = $("inAdmin").value;
+    code.addEventListener("input", function(){ $("inAdmin").value = code.value; });
+    var up = fileButton(d.photo ? "อัปรูปปัจจุบันใหม่ (ผู้ดูแล)" : "อัปรูปปัจจุบัน (ผู้ดูแล)", function(f){
       shrink(f, 1600, 0.85).then(function(img){
         return request({ action: "setPilePhoto", pile: run.name, admin: $("inAdmin").value, user: lsGet("pole-user"), mime: img.mime, data: img.data }, true);
       }).then(function(){ toast("อัปรูปกอง " + run.name + " แล้ว"); renderW(); }, function(e){ toast("ส่งรูปไม่สำเร็จ: " + (e && e.message || "")); });
-    }));
+    }, true);
+    up.addEventListener("click", function(ev){                      // no code yet: ask for it instead of opening the camera
+      if (!$("inAdmin").value) { ev.preventDefault(); toast("ใส่รหัสผู้ดูแลก่อน แล้วกดอัปรูปอีกครั้ง"); code.focus(); }
+    });
+    if (!$("inAdmin").value) acts.appendChild(code);
+    acts.appendChild(up);
     box.appendChild(acts);
     return box;
   }
   function photoLink(p){ return p.indexOf("data:") === 0 ? p : "https://drive.google.com/file/d/" + encodeURIComponent(p) + "/view"; }
-  function fileButton(text, onFile){
+  function fileButton(text, onFile, anySource){
     var lab = el("label", "filebtn small", text), inp = document.createElement("input");
-    inp.type = "file"; inp.accept = "image/*"; inp.setAttribute("capture", "environment");
+    inp.type = "file"; inp.accept = "image/*";
+    if (!anySource) inp.setAttribute("capture", "environment");   // straight to the camera; anySource lets the phone offer the gallery too
     inp.addEventListener("change", function(){ var f = inp.files && inp.files[0]; inp.value = ""; if (f) onFile(f); });
     lab.appendChild(inp); return lab;
   }
