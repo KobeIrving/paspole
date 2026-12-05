@@ -112,6 +112,8 @@ button:disabled{opacity:.5;cursor:default}
 .pilebtn:hover{color:inherit}
 .pill{border:1px solid var(--line);border-radius:999px;padding:0 8px;font-size:12.5px;white-space:nowrap}
 .pill.type{border-color:var(--accent);color:var(--accent);font-weight:600}
+#hFind{width:100%;padding:10px 12px;font:inherit;font-size:16px;border:1.5px solid var(--line);border-radius:8px;background:var(--card,#fff)}
+.entry .labels mark{background:#ffe08a;color:inherit;border-radius:3px;padding:0 2px}
 #histBar button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
 .card.entry.sent{border-left:4px solid #2e7d32}
 .sentbox{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -396,6 +398,8 @@ details.edit .fields{margin-top:6px}
       <div class="col" id="pan-w" role="tabpanel" aria-labelledby="tab-w"></div>
 
       <div class="col" id="pan-h" role="tabpanel" aria-labelledby="tab-h" hidden>
+        <label for="hFind" class="sublabel">ค้นหาจากเลขเสา</label>
+        <input type="search" id="hFind" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="พิมพ์เลขเสา เช่น 1054">
         <div class="row-actions" id="histBar" role="group" aria-label="แสดงรายการ">
           <button type="button" class="small" id="hAll" aria-pressed="true">ทั้งหมด</button>
           <button type="button" class="small" id="hUnsent" aria-pressed="false">ยังไม่ส่งคลัง</button>
@@ -2794,7 +2798,8 @@ details.edit .fields{margin-top:6px}
   }
 
   /* ---------- history ---------- */
-  var histShow = "hAll";
+  var histShow = "hAll", histQ = "";
+  $("hFind").addEventListener("input", function(){ histQ = $("hFind").value.trim(); renderHistory(); });
   ["hAll", "hUnsent", "hSent"].forEach(function(id){ $(id).addEventListener("click", function(){ histShow = id; renderHistory(); }); });
   // ส่งคลังตัดแล้ว: tick once the withdrawal paperwork has gone to the store; anyone can tick or untick, the sheet keeps who and when
   function sentBox(e){
@@ -2825,8 +2830,19 @@ details.edit .fields{margin-top:6px}
     $("hUnsent").textContent = "ยังไม่ส่งคลัง" + (unsent ? " (" + unsent + ")" : "");
     ["hAll", "hUnsent", "hSent"].forEach(function(id){ $(id).setAttribute("aria-pressed", String(histShow === id)); });
     if (!state.log.length) { box.appendChild(el("p", "empty", "ยังไม่มีรายการเบิก")); return; }
-    var list = state.log.filter(function(e){ return histShow === "hAll" || (histShow === "hSent" ? !!e.sent : !e.sent); });
-    if (!list.length) box.appendChild(el("p", "empty", histShow === "hSent" ? "ยังไม่มีรายการที่ส่งคลังแล้ว" : "ส่งคลังครบทุกรายการแล้ว"));
+    // searching a pole number looks through the whole history (the app normally holds only the latest 200 withdrawals)
+    var src = state.log, q = histQ.toLowerCase();
+    if (q) {
+      if (dashLog) {
+        var seen = {}; src = [];
+        state.log.concat(dashLog).forEach(function(e){ if (!seen[e.id]) { seen[e.id] = 1; src.push(e); } });
+        src.sort(function(a, b){ return a.ts - b.ts; });
+      } else if (state.log.length >= 200) loadDash();
+    }
+    var hit = function(e){ return !q || e.labels.some(function(l){ return String(l).toLowerCase().indexOf(q) >= 0; }); };
+    var list = src.filter(function(e){ return hit(e) && (histShow === "hAll" || (histShow === "hSent" ? !!e.sent : !e.sent)); });
+    if (q) box.appendChild(el("p", "note", list.length ? "พบ " + list.length + " รายการที่มีเลขเสา " + histQ : "ไม่พบเลขเสา " + histQ + (histShow !== "hAll" ? " ในตัวกรองนี้ ลองกด ทั้งหมด" : "") + (!dashLog && state.log.length >= 200 ? " (กำลังค้นในประวัติเก่า)" : "")));
+    else if (!list.length) box.appendChild(el("p", "empty", histShow === "hSent" ? "ยังไม่มีรายการที่ส่งคลังแล้ว" : "ส่งคลังครบทุกรายการแล้ว"));
     list.slice().reverse().forEach(function(e){
       var card = el("section", "card entry" + (e.sent ? " sent" : "")), head = el("div", "card-head");
       head.appendChild(el("h2", null, e.wbs || "เหตุฉุกเฉิน"));
@@ -2839,7 +2855,12 @@ details.edit .fields{margin-top:6px}
         dl.appendChild(el("dt", null, kv[0])); dl.appendChild(el("dd", null, kv[1]));
       });
       card.appendChild(dl);
-      card.appendChild(el("div", "labels", "เลขเสา " + e.labels.join(", ")));
+      var lb = el("div", "labels", "เลขเสา ");
+      e.labels.forEach(function(l, i){
+        if (i) lb.appendChild(document.createTextNode(", "));
+        if (q && String(l).toLowerCase().indexOf(q) >= 0) lb.appendChild(el("mark", null, l)); else lb.appendChild(document.createTextNode(l));
+      });
+      card.appendChild(lb);
       card.appendChild(sentBox(e));
       var pb = photoBox(e); if (pb) card.appendChild(pb);
       var ob = orderBox(e); if (ob) card.appendChild(ob);
@@ -3481,6 +3502,7 @@ details.edit .fields{margin-top:6px}
       dashBusy = false; done();
       if (!res || !res.ok || !Array.isArray(res.log)) throw new Error(res && res.error || "โหลดประวัติไม่ได้");
       dashLog = res.log; $("dStatus").textContent = ""; renderDash();
+      if (histQ) renderHistory();
     }).catch(function(e){
       done();
       dashBusy = false;
