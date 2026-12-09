@@ -743,7 +743,6 @@ details.edit .fields{margin-top:6px}
         if (!se) fail("ไม่พบรายการนี้ อาจถูกยกเลิกไปแล้ว");
         se.sent = req.on ? new Date().toLocaleString("sv-SE").slice(0, 16) + " · " + (String(req.user || "").trim() || "-") : "";
       } else if (a === "setOrder") {
-        admin();
         var oe = db.log.filter(function(x){ return x.id === req.id; })[0], on = String(req.order || "").replace(/\s+/g, "");
         if (!oe) fail("ไม่พบรายการนี้ อาจถูกยกเลิกไปแล้ว");
         if (oe.wbs) fail("ใส่เลขที่ใบสั่งได้เฉพาะรายการเหตุฉุกเฉิน");
@@ -2780,7 +2779,7 @@ details.edit .fields{margin-top:6px}
   // admin: put or change the order number on an emergency withdrawal
   var orderDraft = {};
   function orderBox(e){
-    if (e.wbs || !$("inAdmin").value) return null;
+    if (e.wbs) return null;                       // emergencies only; anyone may fill in or fix the order number
     var wrap = el("div", "orderbox"), id = "ord-" + e.id;
     var lb = el("label", null, e.net ? "แก้เลขที่ใบสั่ง" : "ใส่เลขที่ใบสั่ง"); lb.htmlFor = id;
     var inp = orderInput(id, orderDraft[e.id] != null ? orderDraft[e.id] : e.net, function(v){ orderDraft[e.id] = v; });
@@ -2788,7 +2787,7 @@ details.edit .fields{margin-top:6px}
     b.addEventListener("click", function(){
       var v = inp.value;
       b.disabled = true; b.textContent = "กำลังบันทึก";
-      request({ action: "setOrder", id: e.id, order: v, admin: $("inAdmin").value }, true).then(function(){
+      request({ action: "setOrder", id: e.id, order: v }, true).then(function(){
         delete orderDraft[e.id]; toast(v ? "ผูกใบสั่ง " + v + " แล้ว" : "ล้างเลขที่ใบสั่งแล้ว");
       }, function(err){ b.disabled = false; b.textContent = "บันทึกใบสั่ง"; toast(err.message); });
     });
