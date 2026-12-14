@@ -3848,7 +3848,17 @@ details.edit .fields{margin-top:6px}
   $("dForms").addEventListener("click", function(){
     var b = this, log = dashLog || state.log, f = dashFilter(), st = $("dStatus");
     var seen = {}, forms = [], lack = {};
-    jobsInRange(log, f).forEach(function(e){
+    if (f.pile) {
+      // one pile chosen: one form per job, adding up every trip in the dates shown, counting only this pile's poles
+      jobsInRange(log, f).forEach(function(e){
+        if (e.pile !== f.pile || (f.mat && e.mat !== f.mat)) return;
+        var fm = combinedForm({ wbs: e.wbs, mat: e.mat }, []);
+        if (!fm) { lack[e.wbs + " " + shortType(e.desc)] = 1; return; }
+        var id = formId(fm);
+        if (!seen[id]) { seen[id] = fm; forms.push(fm); }
+        seen[id].only.push(e);
+      });
+    } else jobsInRange(log, f).forEach(function(e){
       var fm = formForEntry(e, state.forms);
       if (!fm) { lack[e.wbs + " " + shortType(e.desc)] = 1; return; }
       if (!seen[formId(fm)]) { seen[formId(fm)] = 1; forms.push(fm); }
@@ -3856,8 +3866,8 @@ details.edit .fields{margin-top:6px}
     forms.sort(function(a, b){ return a.wbs < b.wbs ? -1 : a.wbs > b.wbs ? 1 : dayStart(a.date) - dayStart(b.date); });
     var lk = Object.keys(lack), miss = lk.length ? " · ยังไม่มีใบเปล่า " + lk.length + " รายการ: " + lk.join(", ") : "";
     st.classList.remove("err");
-    if (!forms.length) { st.textContent = "ไม่มีงานที่มีใบเปล่าและมีการเบิกในช่วงวันที่นี้" + miss; return; }
-    var fname = "ใบเบิกรวม_" + (f.from || "เริ่มต้น") + "_ถึง_" + (f.to || new Date().toLocaleString("sv-SE").slice(0, 10)) + ".pdf";
+    if (!forms.length) { st.textContent = "ไม่มีงานที่มีใบเปล่าและมีการเบิก" + (f.pile ? "จากกอง " + f.pile : "") + "ในช่วงวันที่นี้" + miss; return; }
+    var fname = "ใบเบิกรวม_" + (f.pile ? "กอง_" + f.pile.replace(/\s+/g, "") + "_" : "") + (f.from || "เริ่มต้น") + "_ถึง_" + (f.to || new Date().toLocaleString("sv-SE").slice(0, 10)) + ".pdf";
     if (canSign()) {                               // open them with the signatures laid on
       st.textContent = "เปิดใบเบิก " + forms.length + " หน้า: " + forms.map(function(fm){ return fm.wbs + " " + formName(fm); }).join(", ") + miss;
       openSigner(forms, log, fname); return;
