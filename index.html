@@ -138,6 +138,11 @@ button.sendbtn{border-color:#2e7d32;color:#2e7d32;font-weight:600}
 .pein.gone{text-decoration:line-through;color:var(--muted,#888);background:var(--bg)}
 .pein.changed{border-color:var(--accent);background:var(--accent-soft);text-decoration:none;color:var(--ink);font-weight:600}
 .peempty{min-height:30px}
+.movegrid .mchip{touch-action:none;cursor:grab;font-weight:600;user-select:none;-webkit-user-select:none}
+.movegrid .mchip.picked{outline:3px solid var(--accent);outline-offset:1px}
+.movegrid .mchip.dragging{opacity:.35}
+.movegrid .over{outline:3px dashed var(--accent);outline-offset:1px;background:var(--accent-soft)}
+.mghost{position:fixed;z-index:80;transform:translate(-50%,-60%);pointer-events:none;padding:8px 12px;border-radius:8px;background:var(--accent);color:#fff;font-weight:700;box-shadow:0 6px 18px rgba(0,0,0,.3)}
 .pilecard .card-head{cursor:pointer;align-items:center}
 .pilecard .card-head:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:6px}
 .pilecard .chev{color:var(--muted);font-size:14px;margin-left:4px}
@@ -2897,18 +2902,23 @@ details.edit .fields{margin-top:6px}
         request({ action: "deletePile", name: run.name, admin: code }).then(function(){ toast("ลบกอง " + run.name + " แล้ว"); }, function(){});
       });
       var ed = el("button", "small", editPile === run.name ? "ปิดการแก้ไข" : "แก้ไขเลขเสา"); ed.type = "button";
-      ed.addEventListener("click", function(){ if (editPile === run.name) { editPile = null; editDraft = {}; } else { editPile = run.name; editDraft = {}; addOpen = null; } renderAdmin(); });
+      ed.addEventListener("click", function(){ if (editPile === run.name) { editPile = null; editDraft = {}; } else { editPile = run.name; editDraft = {}; addOpen = null; moveOpen = null; } renderAdmin(); });
       var ad = el("button", "small", addOpen === run.name ? "ปิดการเพิ่มเสา" : "เพิ่มเสา"); ad.type = "button";
-      ad.addEventListener("click", function(){ if (addOpen === run.name) addOpen = null; else { addOpen = run.name; addDraft = []; editPile = null; editDraft = {}; } renderAdmin(); });
+      ad.addEventListener("click", function(){ if (addOpen === run.name) addOpen = null; else { addOpen = run.name; addDraft = []; editPile = null; editDraft = {}; moveOpen = null; } renderAdmin(); });
+      var mv = el("button", "small", moveOpen === run.name ? "ปิดการจัดเสา" : "จัดเสาใหม่ (ลากย้าย)"); mv.type = "button";
+      mv.addEventListener("click", function(){ if (moveOpen === run.name) moveOpen = null; else { moveOpen = run.name; moveDraft = null; movePick = null; addOpen = null; editPile = null; editDraft = {}; } renderAdmin(); });
+      r.appendChild(mv);
       r.appendChild(ad);
       r.appendChild(ed);
       r.appendChild(b); c.appendChild(r);
       if (editPile === run.name) c.appendChild(poleEditor(run));
       if (addOpen === run.name) c.appendChild(poleAdder(run));
+      if (moveOpen === run.name) c.appendChild(poleMover(run));
       pilesAdminEl.appendChild(c);
     });
     if (editPile && !runOf(editPile)) { editPile = null; editDraft = {}; }
     if (addOpen && !runOf(addOpen)) { addOpen = null; addDraft = []; }
+    if (moveOpen && !runOf(moveOpen)) { moveOpen = null; moveDraft = null; }
   }
 
   /* add poles to a pile that already exists: the pile's face as it stands now (withdrawn poles gone, the rest settled),
@@ -3030,6 +3040,145 @@ details.edit .fields{margin-top:6px}
     acts.appendChild(save); acts.appendChild(clr);
     box.appendChild(acts); box.appendChild(st);
     return box;
+  }
+  /* rearrange a pile to match the yard after the workers have restacked it: drag a pole onto another pole to swap
+     the two, or onto a "+" (top of a column, or a new column at either side) to move it there. Tapping one pole and
+     then the place works too. Saving uses the two commands the script already has: the slots that stay are given
+     their new numbers (renamePoles), and poles that go to new places are added there (addPoles). */
+  var moveOpen = null, moveDraft = null, moveBase = null, movePick = null, moveSig = "";
+  function liveStacks(d){
+    var gone = new Set(d.removed), st = {};
+    d.rows.forEach(function(r){ r.forEach(function(l, c){ if (!st[c]) st[c] = []; if (l && !gone.has(l)) st[c].push(l); }); });
+    return st;
+  }
+  function stackRange(st){
+    var ks = Object.keys(st).map(Number), lo = Math.min.apply(null, ks.concat([0])), hi = Math.max.apply(null, ks.concat([0]));
+    return { lo: lo, hi: hi };
+  }
+  function findIn(st, l){ for (var c in st) { var i = st[c].indexOf(l); if (i >= 0) return { c: Number(c), i: i }; } return null; }
+  function moveSwap(a, b){
+    var pa = findIn(moveDraft, a), pb = findIn(moveDraft, b); if (!pa || !pb || a === b) return;
+    moveDraft[pa.c][pa.i] = b; moveDraft[pb.c][pb.i] = a;
+  }
+  function moveTo(a, c){
+    var pa = findIn(moveDraft, a); if (!pa) return;
+    moveDraft[pa.c].splice(pa.i, 1);                           // the poles above drop down, as they would in the yard
+    (moveDraft[c] = moveDraft[c] || []).push(a);
+  }
+  function movePlan(){
+    var cols = {}, renames = [], adds = [], moved = 0;
+    Object.keys(moveBase).concat(Object.keys(moveDraft)).forEach(function(c){ cols[c] = 1; });
+    Object.keys(cols).map(Number).sort(function(a, b){ return a - b; }).forEach(function(c){
+      var o = moveBase[c] || [], f = moveDraft[c] || [];
+      for (var i = 0; i < Math.max(o.length, f.length); i++) {
+        if (f[i] !== o[i] && f[i]) moved++;
+        if (i < o.length) { if (o[i] !== f[i]) renames.push({ from: o[i], to: f[i] || "" }); }
+        else adds.push({ label: f[i], col: c });
+      }
+    });
+    return { renames: renames, adds: adds, moved: moved };
+  }
+  function poleMover(run){
+    var d = state.piles.filter(function(p){ return p.name === run.name; })[0];
+    var sig = JSON.stringify([d.rows, d.removed]);
+    if (!moveDraft || moveSig !== sig) {                       // first open, or the pile changed underneath (someone withdrew)
+      if (moveDraft && moveSig !== sig) toast("กองนี้มีการเปลี่ยนแปลง เริ่มจัดใหม่จากกองล่าสุด");
+      moveSig = sig; moveBase = liveStacks(d); moveDraft = JSON.parse(JSON.stringify(moveBase)); movePick = null;
+    }
+    var box = el("div", "poleedit");
+    box.appendChild(el("p", "note", "หน้ากองตอนนี้ (มองจากหัวเสา ต้นที่เบิกไปแล้วไม่แสดง) ลากเสาไปวางบนอีกต้นเพื่อสลับที่ หรือวางที่ช่อง + เพื่อย้ายไปไว้บนหัวแถวนั้นหรือต่อข้าง หรือแตะเสาหนึ่งต้นแล้วแตะที่ที่จะวาง"));
+    var r = stackRange(moveDraft), from = r.lo - 1, to = r.hi + 1, h = 0;
+    for (var c = r.lo; c <= r.hi; c++) h = Math.max(h, (moveDraft[c] || []).length);
+    var grid = el("div", "pegrid addgrid movegrid");
+    grid.style.gridTemplateColumns = "auto repeat(" + (to - from + 1) + ", minmax(48px, 1fr))";
+    for (var lv = h; lv >= 0; lv--) {
+      grid.appendChild(el("span", "pgl", "ชั้น " + (lv + 1)));
+      for (c = from; c <= to; c++) {
+        var stck = moveDraft[c] || [], l = stck[lv];
+        if (l) {
+          var base = moveBase[c] || [], chip = el("button", "pein mchip" + (base[lv] !== l ? " changed" : "") + (movePick === l ? " picked" : ""), l);
+          chip.type = "button"; chip.dataset.drop = "pole"; chip.dataset.label = l;
+          chip.setAttribute("aria-label", "เสาเลข " + l + (movePick === l ? " (เลือกอยู่)" : ""));
+          dragSource(chip, l);
+          grid.appendChild(chip); continue;
+        }
+        if (lv === stck.length) {
+          var plus = el("button", "peadd", "+"); plus.type = "button"; plus.dataset.drop = "col"; plus.dataset.col = c;
+          plus.setAttribute("aria-label", "วางที่ชั้น " + (lv + 1) + " แถวที่ " + (c - r.lo + 1));
+          (function(cc){ plus.addEventListener("click", function(){ if (movePick) { moveTo(movePick, cc); movePick = null; renderAdmin(); } else toast("แตะหรือลากเสาที่จะย้ายก่อน"); }); })(c);
+          grid.appendChild(plus); continue;
+        }
+        grid.appendChild(el("span", "peempty"));
+      }
+    }
+    var wrap = el("div", "pgrid-wrap"); wrap.appendChild(grid); box.appendChild(wrap);
+    var plan = movePlan(), st = el("p", "status"), acts = el("div", "row-actions");
+    var save = el("button", "primary small", plan.moved ? "บันทึก ย้าย " + plan.moved + " ต้น" : "บันทึก"); save.type = "button";
+    save.disabled = !plan.moved;
+    var reset = el("button", "small", "กลับเป็นแบบเดิม"); reset.type = "button";
+    reset.addEventListener("click", function(){ moveDraft = JSON.parse(JSON.stringify(moveBase)); movePick = null; renderAdmin(); });
+    save.addEventListener("click", function(){
+      var code = adminCode(); if (!code) return;
+      var p = movePlan(); save.disabled = true; st.classList.remove("err"); st.textContent = "กำลังบันทึก";
+      var step = p.renames.length ? request({ action: "renamePoles", admin: code, pile: run.name, changes: p.renames }, true) : Promise.resolve();
+      step.then(function(){
+        if (!p.adds.length) return;
+        return request({ action: "addPoles", admin: code, pile: run.name, poles: p.adds }, true).catch(function(e){
+          throw new Error("ย้ายบางส่วนแล้ว แต่วางเสาเลข " + p.adds.map(function(q){ return q.label; }).join(", ") + " ไม่สำเร็จ (" + e.message + ") ใช้ปุ่ม เพิ่มเสา วางต้นเหล่านี้กลับเข้ากอง");
+        });
+      }).then(function(){
+        moveOpen = null; moveDraft = null; movePick = null; renderAdmin();
+        toast("จัดกอง " + run.name + " ใหม่แล้ว ย้าย " + p.moved + " ต้น");
+      }, function(e){ save.disabled = false; st.classList.add("err"); st.textContent = e.message; moveDraft = null; });
+    });
+    acts.appendChild(save); acts.appendChild(reset);
+    box.appendChild(acts); box.appendChild(st);
+    return box;
+  }
+  // drag with a finger or the mouse; a press that hardly moves is a tap (pick, then tap the place)
+  function dragSource(chip, label){
+    var start = null, ghost = null;
+    chip.addEventListener("pointerdown", function(ev){
+      if (ev.button > 0) return;
+      start = { x: ev.clientX, y: ev.clientY, id: ev.pointerId };
+      try { chip.setPointerCapture(ev.pointerId); } catch (e) {}
+    });
+    chip.addEventListener("pointermove", function(ev){
+      if (!start || ev.pointerId !== start.id) return;
+      if (!ghost && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) > 6) {
+        ghost = el("div", "mghost", label); document.body.appendChild(ghost); chip.classList.add("dragging");
+      }
+      if (ghost) {
+        ghost.style.left = ev.clientX + "px"; ghost.style.top = ev.clientY + "px";
+        document.querySelectorAll(".movegrid .over").forEach(function(x){ x.classList.remove("over"); });
+        var t = dropAt(ev.clientX, ev.clientY); if (t && t !== chip) t.classList.add("over");
+      }
+    });
+    function end(ev, cancel){
+      if (!start) return;
+      var wasDrag = !!ghost; start = null;
+      if (ghost) { ghost.remove(); ghost = null; chip.classList.remove("dragging"); }
+      document.querySelectorAll(".movegrid .over").forEach(function(x){ x.classList.remove("over"); });
+      if (cancel) return;
+      if (wasDrag) {
+        var t = dropAt(ev.clientX, ev.clientY);
+        if (t && t.dataset.drop === "pole") moveSwap(label, t.dataset.label);
+        else if (t && t.dataset.drop === "col") moveTo(label, Number(t.dataset.col));
+        movePick = null; renderAdmin(); return;
+      }
+      if (!movePick) movePick = label;                          // tap: pick this pole
+      else if (movePick === label) movePick = null;             // tap it again: put it down
+      else { moveSwap(movePick, label); movePick = null; }      // tap another pole: swap the two
+      renderAdmin();
+    }
+    chip.addEventListener("pointerup", function(ev){ end(ev, false); });
+    chip.addEventListener("pointercancel", function(ev){ end(ev, true); });
+    chip.addEventListener("click", function(ev){ ev.preventDefault(); });
+  }
+  function dropAt(x, y){
+    var t = document.elementFromPoint(x, y);
+    t = t && t.closest ? t.closest("[data-drop]") : null;
+    return t && t.closest(".movegrid") ? t : null;
   }
   // fix pole numbers: the pile's face as boxes to type in (top layer first), saved in one go
   var editPile = null, editDraft = {};
