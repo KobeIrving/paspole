@@ -145,6 +145,7 @@ button.sendbtn{border-color:#2e7d32;color:#2e7d32;font-weight:600}
 .mghost{position:fixed;z-index:80;transform:translate(-50%,-60%);pointer-events:none;padding:8px 12px;border-radius:8px;background:var(--accent);color:#fff;font-weight:700;box-shadow:0 6px 18px rgba(0,0,0,.3)}
 .pilecard .card-head{cursor:pointer;align-items:center}
 .pilecard .card-head:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:6px}
+.pilecard .pilego{width:100%;margin-top:10px;padding:12px;font-size:16px;font-weight:700}
 .pilecard .chev{color:var(--muted);font-size:14px;margin-left:4px}
 .pilecard.open{border-color:var(--accent)}
 .piledetail{display:flex;flex-direction:column;gap:6px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
@@ -1561,6 +1562,15 @@ details.edit .fields{margin-top:6px}
     toast("เสา " + h.label + " อยู่กอง " + h.pile + " ชั้นที่ " + h.layer + " ต้นที่ " + h.col + " จากซ้าย");
   }
   // start a withdrawal from that pile with the pole picked as soon as the job (WBS or emergency) is chosen
+  // start a withdrawal: from the big button (no pile yet) or from a pile's own button on the start screen
+  function startW(pile){
+    if (placing) { toast("กำลังวางกองใหม่อยู่ กด วางตรงนี้ หรือ ยกเลิก ในแท็บ ผู้ดูแล ก่อน"); return; }
+    if (!$("mergeBox").hidden) closeMerge("");
+    if (moving) { toast("กำลังย้ายกองอยู่ บันทึกหรือยกเลิกในแท็บ ผู้ดูแล ก่อน"); return; }
+    wz = { pile: "", key: "", sel: new Set(), booking: "", contractor: "", kind: "wbs", cause: "", place: "", note: "", order: "" };
+    if (pile) choosePile(pile); else renderW();
+    $("pan-w").scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+  }
   function startWithPole(h){
     if (moving) { toast("กำลังย้ายกองอยู่ บันทึกหรือยกเลิกในแท็บ ผู้ดูแล ก่อน"); return; }
     if (!$("mergeBox").hidden) closeMerge("");
@@ -1668,7 +1678,7 @@ details.edit .fields{margin-top:6px}
 
     if (!wz) {                                   // start screen
       var go = el("button", "primary big", "เบิกเสา"); go.type = "button";
-      go.addEventListener("click", function(){ if (placing) { toast("กำลังวางกองใหม่อยู่ กด วางตรงนี้ หรือ ยกเลิก ในแท็บ ผู้ดูแล ก่อน"); return; } if (!$("mergeBox").hidden) closeMerge(""); if (moving) { toast("กำลังย้ายกองอยู่ บันทึกหรือยกเลิกในแท็บ ผู้ดูแล ก่อน"); return; } wz = { pile: "", key: "", sel: new Set(), booking: "", contractor: "", kind: "wbs", cause: "", place: "", note: "", order: "" }; renderW(); });
+      go.addEventListener("click", function(){ startW(""); });
       box.appendChild(go);
       box.appendChild(searchCard());
       state.log.filter(canSelfUndo).reverse().forEach(function(e){
@@ -1695,6 +1705,11 @@ details.edit .fields{margin-top:6px}
         var d0 = state.piles[i] || {};
         if (d0.photo && !open) r.appendChild(el("span", "pill", "มีรูปกอง"));
         c.appendChild(r);
+        if (run.batch !== "D" && leftIn(run) > 0) {            // start withdrawing straight from this pile
+          var gp = el("button", "primary pilego", "เบิกจากกองนี้"); gp.type = "button";
+          gp.addEventListener("click", function(ev){ ev.stopPropagation(); startW(run.name); });
+          c.appendChild(gp);
+        }
         function flip(){
           pileOpen[run.name] = !pileOpen[run.name];
           if (pileOpen[run.name]) frameFace(run);       // opening a pile turns the 3D camera to face it
