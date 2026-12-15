@@ -56,3 +56,22 @@ self.addEventListener("fetch", function (e) {
 function tell() {
   self.clients.matchAll({ type: "window" }).then(function (cs) { cs.forEach(function (c) { c.postMessage({ type: "updated" }); }); });
 }
+
+// notifications sent by the script through Firebase: show them, and open the app when one is tapped
+self.addEventListener("push", function (e) {
+  var d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (err) {}
+  var m = d.data || d.notification || d;
+  e.waitUntil(self.registration.showNotification(m.title || "กองเสา 3D", {
+    body: m.body || "", icon: "./icons/icon-192.png", badge: "./icons/icon-192.png",
+    tag: m.tag || undefined, data: { url: m.url || "./" }
+  }));
+});
+self.addEventListener("notificationclick", function (e) {
+  e.notification.close();
+  var url = new URL((e.notification.data && e.notification.data.url) || "./", self.registration.scope).href;
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(function (cs) {
+    for (var i = 0; i < cs.length; i++) if (cs[i].url.indexOf(self.registration.scope) === 0 && "focus" in cs[i]) return cs[i].focus();
+    return self.clients.openWindow(url);
+  }));
+});

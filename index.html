@@ -112,6 +112,7 @@ button:disabled{opacity:.5;cursor:default}
 .pilebtn:hover{color:inherit}
 .pill{border:1px solid var(--line);border-radius:999px;padding:0 8px;font-size:12.5px;white-space:nowrap}
 .pill.type{border-color:var(--accent);color:var(--accent);font-weight:600}
+#pushStatus:empty{display:none}
 #hFind{width:100%;padding:10px 12px;font:inherit;font-size:16px;border:1.5px solid var(--line);border-radius:8px;background:var(--card,#fff)}
 .entry .labels mark{background:#ffe08a;color:inherit;border-radius:3px;padding:0 2px}
 #histBar button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
@@ -469,6 +470,16 @@ details.edit .fields{margin-top:6px}
           <label for="inAdmin">รหัสผู้ดูแล</label><input type="password" id="inAdmin" autocomplete="off" maxlength="40">
         </div>
         <p class="note">ต้องใส่รหัสก่อนอัปไฟล์ WBS เพิ่มหรือลบกอง และยกเลิกรายการเบิก รหัสตั้งได้ในแท็บ ตั้งค่า ของ Google Sheet</p>
+        <hr>
+        <h3>แจ้งเตือนในมือถือ</h3>
+        <p class="note">เครื่องที่สมัครด้วยรหัสผู้ดูแลจะเด้งแจ้งเตือนทุกครั้งที่มีการเบิกเสา และเบิกเหตุฉุกเฉิน แม้ปิดแอปอยู่ บน iPhone ต้องเพิ่มแอปลงหน้าจอโฮม แล้วเปิดจากไอคอนก่อน รายชื่อเครื่องอยู่ในแท็บ เครื่องรับแจ้งเตือน ของ Google Sheet ลบแถวทิ้งเพื่อเลิกส่งให้เครื่องนั้น</p>
+        <div class="fields" id="pushNameRow"><label for="pushName">ชื่อเครื่องนี้</label><input type="text" id="pushName" maxlength="40" autocomplete="off" placeholder="เช่น แผ่นดิน มือถือ"></div>
+        <div class="row-actions">
+          <button type="button" class="primary small" id="pushOn">รับการแจ้งเตือนในเครื่องนี้</button>
+          <button type="button" class="small" id="pushTest" hidden>ส่งทดสอบมาที่เครื่องนี้</button>
+          <button type="button" class="small" id="pushOff" hidden>หยุดรับในเครื่องนี้</button>
+        </div>
+        <p class="status" id="pushStatus" role="status"></p>
         <hr>
         <h3>ข้อมูล WBS</h3>
         <p class="status" id="impInfo"></p>
@@ -2896,7 +2907,91 @@ details.edit .fields{margin-top:6px}
 
   /* ---------- admin ---------- */
   function adminCode(){ var v = $("inAdmin").value; if (!v) toast("ใส่รหัสผู้ดูแลก่อน"); return v; }
+
+  /* ---------- push notifications (Firebase Cloud Messaging) ----------
+   * A device signs up with the admin code; the script keeps its token in the tab เครื่องรับแจ้งเตือน and sends to it
+   * after every withdrawal. The project's public settings come from the script (state.push), so no keys live here.
+   * The pushes themselves arrive in sw.js, which shows them. */
+  var PUSH_KEY = "pole-push", FB = "https://www.gstatic.com/firebasejs/10.14.1/", pushChecked = false;
+  function pushInfo(){ try { return JSON.parse(localStorage.getItem(PUSH_KEY) || "null"); } catch (e) { return null; } }
+  function loadScript(url){
+    if (!libWait[url]) libWait[url] = new Promise(function(ok, no){
+      var sc = document.createElement("script"); sc.src = url; sc.async = true;
+      sc.onload = ok;
+      sc.onerror = function(){ delete libWait[url]; sc.remove(); no(new Error("โหลดระบบแจ้งเตือนไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วลองใหม่")); };
+      document.head.appendChild(sc);
+    });
+    return libWait[url];
+  }
+  function pushWhyNot(){
+    var ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    var standalone = navigator.standalone || (window.matchMedia && matchMedia("(display-mode: standalone)").matches);
+    if (!("serviceWorker" in navigator) || !("Notification" in window) || !("PushManager" in window))
+      return ios && !standalone ? "บน iPhone ต้องเพิ่มแอปลงหน้าจอโฮมก่อน (ปุ่มแชร์ แล้ว เพิ่มไปยังหน้าจอโฮม) แล้วเปิดแอปจากไอคอนนั้น" : "เบราว์เซอร์นี้รับการแจ้งเตือนไม่ได้";
+    if (!API) return "โหมดทดลองรับการแจ้งเตือนไม่ได้";
+    if (!state.push || !state.push.projectId) return "ยังไม่ได้ตั้งค่าระบบแจ้งเตือนในชีต";
+    return "";
+  }
+  function fcmToken(){
+    var c = state.push;
+    return loadScript(FB + "firebase-app-compat.js").then(function(){ return loadScript(FB + "firebase-messaging-compat.js"); }).then(function(){
+      if (!firebase.apps.length) firebase.initializeApp({ apiKey: c.apiKey, projectId: c.projectId, messagingSenderId: c.senderId, appId: c.appId });
+      return navigator.serviceWorker.ready;
+    }).then(function(reg){
+      var o = { serviceWorkerRegistration: reg }; if (c.vapid) o.vapidKey = c.vapid;   // no key: Firebase's default one
+      return firebase.messaging().getToken(o);
+    });
+  }
+  function renderPush(msg, bad){
+    var info = pushInfo(), on = !!info && window.Notification && Notification.permission === "granted", why = pushWhyNot();
+    $("pushOn").hidden = on; $("pushNameRow").hidden = on; $("pushOff").hidden = !info; $("pushTest").hidden = !on;
+    var st = $("pushStatus");
+    st.classList.toggle("err", !!bad);
+    st.textContent = msg || (on ? "เครื่องนี้รับการแจ้งเตือนอยู่ (" + info.name + ")" : why);
+  }
+  $("pushOn").addEventListener("click", function(){
+    var why = pushWhyNot(); if (why) { renderPush(why, true); return; }
+    var name = $("pushName").value.trim();
+    if (!name) { renderPush("ตั้งชื่อเครื่องก่อน จะได้รู้ว่าเครื่องไหนในรายชื่อ", true); $("pushName").focus(); return; }
+    var code = adminCode(); if (!code) return;
+    var b = this; b.disabled = true;
+    Notification.requestPermission().then(function(p){                   // asked straight from the tap: iPhone needs that
+      if (p !== "granted") throw new Error("ไม่ได้อนุญาตการแจ้งเตือน เปิดได้ในการตั้งค่าของมือถือ หัวข้อการแจ้งเตือนของแอปนี้");
+      renderPush("กำลังสมัคร");
+      return fcmToken();
+    }).then(function(token){
+      return request({ action: "pushRegister", admin: code, token: token, name: name }, true).then(function(){ return token; });
+    }).then(function(token){
+      localStorage.setItem(PUSH_KEY, JSON.stringify({ token: token, name: name }));
+      renderPush("สมัครแล้ว เครื่องนี้จะได้รับการแจ้งเตือนเมื่อมีการเบิก ลองกด ส่งทดสอบ ได้");
+    }).catch(function(e){ renderPush("สมัครไม่สำเร็จ: " + (e && e.message || e), true); }).then(function(){ b.disabled = false; });
+  });
+  $("pushTest").addEventListener("click", function(){
+    var info = pushInfo(), b = this; if (!info) return;
+    b.disabled = true;
+    request({ action: "pushTest", token: info.token }, true).then(function(){ renderPush("ส่งแล้ว ถ้าไม่เด้งภายในไม่กี่วินาที ลองปิดแอปแล้วรอดู หรือเช็คการตั้งค่าการแจ้งเตือนของมือถือ"); },
+      function(e){ renderPush("ส่งทดสอบไม่สำเร็จ: " + e.message, true); }).then(function(){ b.disabled = false; });
+  });
+  $("pushOff").addEventListener("click", function(){
+    var info = pushInfo(); if (!info) return;
+    request({ action: "pushUnregister", token: info.token }, true).catch(function(){}).then(function(){
+      localStorage.removeItem(PUSH_KEY); renderPush("หยุดรับการแจ้งเตือนในเครื่องนี้แล้ว");
+    });
+  });
+  // once per opening: the token of a device can change; hand the new one to the script in place of the old
+  function pushRefresh(){
+    if (pushChecked) return;
+    var info = pushInfo();
+    if (!info || pushWhyNot() || Notification.permission !== "granted") return;
+    pushChecked = true;
+    fcmToken().then(function(t){
+      if (t && t !== info.token) return request({ action: "pushRefresh", old: info.token, token: t }, true).then(function(){
+        info.token = t; localStorage.setItem(PUSH_KEY, JSON.stringify(info));
+      });
+    }).catch(function(){});
+  }
   function renderAdmin(){
+    renderPush(); pushRefresh();
     var noNeed = state.demand.filter(function(l){ return l.need == null; }).length;
     $("impInfo").textContent = state.demand.length
       ? "ไฟล์ล่าสุด: " + state.importInfo + " · " + state.demand.length + " รายการ" +
