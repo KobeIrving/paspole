@@ -139,6 +139,13 @@ button.sendbtn{border-color:#2e7d32;color:#2e7d32;font-weight:600}
 .pein.gone{text-decoration:line-through;color:var(--muted,#888);background:var(--bg)}
 .pein.changed{border-color:var(--accent);background:var(--accent-soft);text-decoration:none;color:var(--ink);font-weight:600}
 .peempty{min-height:30px}
+.pilehist .histslider{width:100%;accent-color:var(--accent)}
+.pilehist .histcap{font-weight:600;margin:4px 0}
+.pilehist .hchip{font:inherit;font-size:13px;font-weight:600;padding:6px 2px;border-radius:6px;border:1.5px solid var(--line);background:var(--card,#fff);cursor:pointer;min-height:30px}
+.pilehist .hchip.gone{background:var(--bg);color:var(--muted,#999);text-decoration:line-through;border-style:dashed}
+.pilehist .hchip.just{border-color:var(--accent);border-style:solid}
+.pilehist .hchip.picked{outline:3px solid var(--accent);outline-offset:1px}
+.pilehist .histinfo{padding:8px 10px;border-radius:8px;background:var(--accent-soft);font-size:14px}
 .movegrid .mchip{touch-action:none;cursor:grab;font-weight:600;user-select:none;-webkit-user-select:none}
 .movegrid .mchip.picked{outline:3px solid var(--accent);outline-offset:1px}
 .movegrid .mchip.dragging{opacity:.35}
@@ -3018,12 +3025,28 @@ details.edit .fields{margin-top:6px}
       var mv = el("button", "small", moveOpen === run.name ? "ปิดการจัดเสา" : "จัดเสาใหม่ (ลากย้าย)"); mv.type = "button";
       mv.addEventListener("click", function(){ if (moveOpen === run.name) moveOpen = null; else { moveOpen = run.name; moveDraft = null; movePick = null; addOpen = null; editPile = null; editDraft = {}; } renderAdmin(); });
       r.appendChild(mv);
+      var hb = el("button", "small", histOpen === run.name ? "ปิดดูย้อนหลัง" : "ดูย้อนหลัง"); hb.type = "button";
+      hb.addEventListener("click", function(){
+        if (histOpen === run.name) { histOpen = null; renderAdmin(); return; }
+        var code = adminCode(); if (!code) return;
+        hb.disabled = true;                                     // admins only: the script checks the code first
+        call({ action: "checkAdmin", admin: code }).then(function(res){
+          hb.disabled = false;
+          if (!res || !res.ok) { toast(res && res.error || "ตรวจรหัสไม่ได้"); return; }
+          histOpen = run.name; histStep = null; histPick = null;
+          moveOpen = null; addOpen = null; editPile = null; editDraft = {};
+          if (!dashLog) loadDash();                             // the whole history, not just the latest 200 withdrawals
+          renderAdmin();
+        }, function(e){ hb.disabled = false; toast(e.message); });
+      });
+      r.appendChild(hb);
       r.appendChild(ad);
       r.appendChild(ed);
       r.appendChild(b); c.appendChild(r);
       if (editPile === run.name) c.appendChild(poleEditor(run));
       if (addOpen === run.name) c.appendChild(poleAdder(run));
       if (moveOpen === run.name) c.appendChild(poleMover(run));
+      if (histOpen === run.name) c.appendChild(pileHistory(run));
       pilesAdminEl.appendChild(c);
     });
     if (editPile && !runOf(editPile)) { editPile = null; editDraft = {}; }
@@ -3149,6 +3172,65 @@ details.edit .fields{margin-top:6px}
     });
     acts.appendChild(save); acts.appendChild(clr);
     box.appendChild(acts); box.appendChild(st);
+    return box;
+  }
+  /* look back at a pile (admins): every pole it ever held, where it was stacked, and a slider that steps back through
+     the withdrawals. Withdrawn poles keep their place in the sheet, so the layout is the pile as it was stacked;
+     poles added later and rearrangements are not dated, so they show as they are now. */
+  var histOpen = null, histStep = null, histPick = null;
+  function pileHistory(run){
+    var d = state.piles.filter(function(p){ return p.name === run.name; })[0];
+    var box = el("div", "poleedit pilehist"), log = dashLog || state.log, byLabel = {}, events = [];
+    log.forEach(function(e){
+      if (e.pile !== run.name) return;
+      events.push(e);
+      e.labels.forEach(function(l){ byLabel[l] = e; });
+    });
+    events.sort(function(a, b){ return a.ts - b.ts; });
+    var gone = new Set(d.removed), all = [].concat.apply([], d.rows).filter(Boolean);
+    var step = histStep == null || histStep > events.length ? events.length : histStep;   // events.length = now
+    var cut = step < events.length ? events[step].ts : Infinity;   // withdrawals at or after this time had not happened yet
+    function goneAt(l){
+      if (!gone.has(l)) return false;
+      var e = byLabel[l];
+      return e ? e.ts < cut : step === events.length;        // no dated withdrawal found: gone only in the "now" view
+    }
+    function when(ts){ var t = new Date(ts); return t.toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "2-digit" }) + " " + ("0" + t.getHours()).slice(-2) + ":" + ("0" + t.getMinutes()).slice(-2); }
+    box.appendChild(el("p", "note", "หน้ากองตามที่เรียงไว้ (มองจากหัวเสา) รวมต้นที่เบิกไปแล้ว เลื่อนแถบเพื่อย้อนดูทีละครั้งที่เบิก แตะเลขเสาเพื่อดูว่าเบิกเมื่อไหร่ ใครเบิก เสาที่เพิ่มเข้ากองทีหลังและการจัดเสาใหม่ไม่มีวันที่ จึงแสดงตามตำแหน่งปัจจุบัน" + (dashLog ? "" : " (กำลังโหลดประวัติทั้งหมด)")));
+    // the slider: 0 = before the first withdrawal from this pile, events.length = now
+    if (events.length) {
+      var sl = document.createElement("input"); sl.type = "range"; sl.min = 0; sl.max = events.length; sl.step = 1; sl.value = step;
+      sl.className = "histslider"; sl.setAttribute("aria-label", "ย้อนดูทีละครั้งที่เบิก");
+      var cap = step === 0 ? "ก่อนเบิกครั้งแรก (ก่อน " + when(events[0].ts) + ")"
+        : "หลังเบิกครั้งที่ " + step + " · " + when(events[step - 1].ts) + " · " + events[step - 1].user + " " + events[step - 1].labels.length + " ต้น" + (step === events.length ? " (ตอนนี้)" : "");
+      sl.addEventListener("input", function(){ histStep = Number(sl.value); histPick = null; renderAdmin(); var x = document.querySelector(".histslider"); if (x) x.focus({ preventScroll: true }); });
+      box.appendChild(sl);
+      box.appendChild(el("p", "histcap", cap));
+    } else box.appendChild(el("p", "histcap", "ยังไม่เคยมีการเบิกจากกองนี้" + (dashLog ? "" : " (ในประวัติ 200 รายการล่าสุด)")));
+    var here = all.filter(function(l){ return !goneAt(l); }).length;
+    box.appendChild(el("p", "note", "ตอนนั้นมี " + here + " ต้น · เคยอยู่ในกองนี้ทั้งหมด " + all.length + " ต้น"));
+    var cols = d.rows.reduce(function(m, r){ return Math.max(m, r.length); }, 0);
+    var grid = el("div", "pegrid");
+    grid.style.gridTemplateColumns = "auto repeat(" + cols + ", minmax(48px, 1fr))";
+    for (var li = d.rows.length - 1; li >= 0; li--) {
+      grid.appendChild(el("span", "pgl", "ชั้น " + (li + 1)));
+      for (var c = 0; c < cols; c++) {
+        var l = d.rows[li][c];
+        if (!l) { grid.appendChild(el("span", "peempty")); continue; }
+        var isGone = goneAt(l), justNow = step > 0 && byLabel[l] === events[step - 1];
+        var chip = el("button", "hchip" + (isGone ? " gone" : "") + (justNow ? " just" : "") + (histPick === l ? " picked" : ""), l); chip.type = "button";
+        chip.setAttribute("aria-label", "เสาเลข " + l + (isGone ? " เบิกไปแล้ว" : " อยู่ในกอง"));
+        (function(l){ chip.addEventListener("click", function(){ histPick = histPick === l ? null : l; renderAdmin(); }); })(l);
+        grid.appendChild(chip);
+      }
+    }
+    var wrap = el("div", "pgrid-wrap"); wrap.appendChild(grid); box.appendChild(wrap);
+    if (histPick) {
+      var e = byLabel[histPick], info;
+      if (e) info = "เลข " + histPick + " · เบิก " + when(e.ts) + " · " + e.user + " · " + (e.wbs ? e.wbs + (e.contractor ? " · " + e.contractor : "") : "เหตุฉุกเฉิน " + e.job);
+      else info = "เลข " + histPick + (gone.has(histPick) ? " · เบิกไปแล้ว แต่ไม่พบรายการในประวัติ" : " · ยังอยู่ในกอง");
+      box.appendChild(el("p", "histinfo", info));
+    }
     return box;
   }
   /* rearrange a pile to match the yard after the workers have restacked it: drag a pole onto another pole to swap
@@ -3761,6 +3843,7 @@ details.edit .fields{margin-top:6px}
       if (!res || !res.ok || !Array.isArray(res.log)) throw new Error(res && res.error || "โหลดประวัติไม่ได้");
       dashLog = res.log; $("dStatus").textContent = ""; renderDash();
       if (histQ) renderHistory();
+      if (histOpen) renderAdmin();
     }).catch(function(e){
       done();
       dashBusy = false;
